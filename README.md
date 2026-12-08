@@ -12,6 +12,7 @@
 | Rekaman mikrofon dan unggah WAV | Tersedia |
 | Ekstraksi fitur audio | Tersedia |
 | Artefak model contoh | Disertakan di repositori |
+| Lisensi kode | MIT; berkas `LICENSE` di root |
 | Dataset audio untuk pelatihan ulang | 37 rekaman baca-teks MDVR-KCL disertakan (21 HC, 16 PD) |
 | Validasi klinis | Belum dilakukan |
 
@@ -221,4 +222,6 @@ Perubahan kode, dokumentasi, dan perbaikan reproduksibilitas dapat diajukan seba
 
 ## Lisensi
 
-Lisensi proyek belum dicantumkan. Tambahkan berkas `LICENSE` sebelum mendistribusikan atau menggunakan ulang kode ini.
+Kode sumber proyek (`app.py`, `features.py`, `train.py`, dan `evaluate_external.py`) dilisensikan di bawah [MIT License](LICENSE). Berkas lisensi ini tidak menggantikan lisensi pihak ketiga.
+
+Rekaman MDVR-KCL dan metadata dataset mengikuti lisensi sumber [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); atribusi dan perubahan yang dibuat di repositori ini dijelaskan di [`dataset/README.md`](dataset/README.md). Lisensi MIT proyek tidak melisensikan ulang rekaman, metadata, atau artefak yang berasal dari dataset. Periksa ketentuan sumber dan pertahankan atribusi saat menggunakan kembali data atau artefak turunannya.
