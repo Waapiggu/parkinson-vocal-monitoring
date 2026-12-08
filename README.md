@@ -1,0 +1,174 @@
+# BioAcoustiX
+
+**Prototipe analisis fitur vokal berbasis audio untuk eksplorasi machine learning.** Aplikasi menerima rekaman fonasi vokal /a/, menghitung fitur akustik, lalu menampilkan keluaran model Random Forest dan perbandingan fitur terhadap rerata sampel HC pada data pelatihan.
+
+> **Penting:** proyek ini hanya untuk pembelajaran dan eksplorasi teknis. Aplikasi bukan alat diagnosis, skrining klinis, pemantauan medis, atau penentu pengobatan. Skor model bukan probabilitas seseorang mengidap Parkinson dan tidak boleh digunakan untuk mengambil keputusan kesehatan.
+
+## Status proyek
+
+| Bagian | Status |
+| --- | --- |
+| Antarmuka Streamlit | Tersedia |
+| Rekaman mikrofon dan unggah WAV | Tersedia |
+| Ekstraksi fitur audio | Tersedia |
+| Artefak model contoh | Disertakan di repositori |
+| Dataset audio untuk pelatihan ulang | Belum disertakan |
+| Validasi klinis | Belum dilakukan |
+
+## Fitur aplikasi
+
+- Merekam fonasi vokal /a/ dari mikrofon atau menerima file `.wav`.
+- Memeriksa durasi efektif minimal 3 detik, volume sinyal, dan kelayakan fitur akustik.
+- Mengekstrak 13 koefisien MFCC rata-rata, jitter lokal, shimmer lokal, dan pitch F0 rata-rata.
+- Menampilkan skor keluaran model untuk kelas PD, ringkasan fitur, grafik MFCC, serta waveform.
+- Menampilkan riwayat sesi selama sesi aplikasi aktif. Riwayat akan hilang saat sesi berakhir atau direset.
+
+## Alur pemrosesan
+
+```mermaid
+flowchart LR
+    A[Rekam atau unggah WAV] --> B[Validasi durasi dan sinyal]
+    B --> C[Ekstraksi 13 MFCC, jitter, shimmer, F0]
+    C --> D[Model Random Forest]
+    D --> E[Skor model dan visualisasi deskriptif]
+```
+
+Pelatihan dan aplikasi memakai fungsi ekstraksi yang sama di `features.py` agar susunan fitur konsisten.
+
+## Teknologi
+
+- Python 3.10 atau 3.11
+- Streamlit untuk antarmuka
+- Librosa dan SoundFile untuk pemrosesan audio
+- Parselmouth/Praat untuk jitter, shimmer, dan pitch
+- NumPy, Pandas, dan scikit-learn untuk data serta model
+- Plotly untuk grafik
+- Joblib untuk memuat dan menyimpan model
+
+## Persiapan dan menjalankan aplikasi
+
+Pastikan Python 3.10 atau 3.11 tersedia. Jalankan perintah berikut dari direktori proyek.
+
+### macOS atau Linux
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+### Windows PowerShell
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+Secara bawaan, Streamlit membuka aplikasi di `http://localhost:8501`. Aplikasi membutuhkan kedua artefak berikut:
+
+- `models/rf_parkinson.pkl`
+- `models/hc_baseline.npy`
+
+Jangan memuat berkas pickle/joblib dari sumber yang tidak dipercaya karena berkas tersebut dapat menjalankan kode saat dimuat.
+
+## Cara menggunakan
+
+1. Buka aplikasi di browser.
+2. Pilih **Mikrofon Langsung** untuk merekam vokal /a/ atau **Unggah File** untuk memilih WAV.
+3. Rekam vokal dengan nada relatif datar selama 3–5 detik. Aplikasi menganalisis bagian suara efektif setelah keheningan dipangkas.
+4. Tinjau skor dan fitur sebagai keluaran eksperimen saja.
+5. Secara opsional, simpan hasil ke riwayat sesi. Riwayat disimpan sementara di memori sesi Streamlit.
+
+Jika audio terlalu pendek, terlalu senyap, atau fitur periodik tidak dapat dihitung, aplikasi menampilkan pesan dan tidak memberikan skor.
+
+## Dataset dan pelatihan ulang
+
+Dataset audio tidak disertakan. CSV di `models/extracted_mfcc.csv` berisi contoh hasil ekstraksi fitur, bukan rekaman audio dan tidak cukup untuk mereproduksi pelatihan.
+
+Untuk melatih ulang, siapkan WAV berlabel di struktur berikut:
+
+```text
+dataset/
+├── HC/
+│   ├── HC001_sesi1.wav
+│   └── HC001_sesi2.wav
+└── PD/
+    ├── PD001_sesi1.wav
+    └── PD001_sesi2.wav
+```
+
+Ketentuan penting:
+
+- `HC` adalah kelas kontrol dan `PD` adalah kelas Parkinson sesuai label dataset sumber.
+- Gunakan ID anonim yang konsisten pada nama file untuk semua rekaman dari subjek yang sama. Skrip saat ini mengambil teks sebelum garis bawah pertama sebagai ID subjek.
+- Setiap kelas perlu memiliki beberapa subjek unik. Rekaman berulang dari orang yang sama tidak dihitung sebagai subjek independen.
+- Pastikan sumber, izin/lisensi, definisi label, dan protokol perekaman dataset terdokumentasi.
+- Jangan menaruh data pribadi atau rekaman sensitif ke repositori publik.
+
+Setelah dataset tersedia, aktifkan lingkungan virtual dan jalankan:
+
+```bash
+python train.py
+```
+
+Skrip akan melewati dan melaporkan file yang gagal dibaca atau tidak menghasilkan fitur valid. Pelatihan berhenti bila data valid tidak tersedia untuk kedua kelas, subjek tidak cukup untuk evaluasi, atau evaluasi subject-wise gagal. Jika berhasil, skrip memperbarui:
+
+- `models/extracted_mfcc.csv`
+- `models/hc_baseline.npy`
+- `models/rf_parkinson.pkl`
+
+### Evaluasi model
+
+Skrip memakai `GroupKFold` untuk menjaga rekaman dari satu subjek tetap berada pada kelompok fold yang sama. Skrip mencetak akurasi, balanced accuracy, sensitivitas, precision, spesifisitas, dan confusion matrix dari prediksi out-of-fold.
+
+Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset kecil dapat menghasilkan angka yang tidak stabil. Sebelum mengklaim model dapat digunakan secara umum, evaluasi perlu dilakukan pada subjek independen dan, bila memungkinkan, pada sumber rekaman lain yang tidak dipakai selama pelatihan.
+
+## Struktur direktori
+
+```text
+.
+├── app.py                       # Antarmuka dan analisis rekaman
+├── features.py                  # Ekstraksi fitur bersama
+├── train.py                     # Ekstraksi dataset dan pelatihan model
+├── requirements.txt             # Dependensi Python
+├── dataset/
+│   ├── HC/                      # WAV kelas kontrol; disediakan pengguna
+│   └── PD/                      # WAV kelas PD; disediakan pengguna
+└── models/
+    ├── rf_parkinson.pkl         # Model Random Forest
+    ├── hc_baseline.npy          # Rerata fitur HC untuk visualisasi
+    └── extracted_mfcc.csv       # Contoh tabel hasil ekstraksi
+```
+
+## Batasan dan privasi
+
+- Skor `predict_proba` belum dikalibrasi; tampilannya dalam persen tidak menjadikannya probabilitas diagnosis.
+- Fitur dipengaruhi mikrofon, jarak, ruangan, kebisingan, protokol rekaman, dan karakteristik pembicara.
+- Rerata HC dan selisih MFCC hanya pembanding deskriptif dari data pelatihan, bukan rentang normal klinis.
+- Proyek ini belum menjalani validasi klinis atau persetujuan sebagai perangkat medis.
+- Saat aplikasi dijalankan lokal, proses analisis berlangsung pada lingkungan lokal. Jika aplikasi di-hosting, file audio dikirim ke server hosting untuk diproses; pertimbangkan persetujuan dan aturan privasi sebelum mengunggah rekaman.
+- Riwayat sesi hanya disimpan di memori Streamlit dan tidak dirancang sebagai rekam medis permanen.
+
+## Pemecahan masalah
+
+| Masalah | Yang perlu diperiksa |
+| --- | --- |
+| `ModuleNotFoundError` | Pastikan virtual environment aktif dan jalankan `python -m pip install -r requirements.txt`. |
+| Artefak model tidak ditemukan | Pastikan `models/rf_parkinson.pkl` dan `models/hc_baseline.npy` ada. |
+| Audio terlalu pendek | Gunakan fonasi efektif minimal 3 detik setelah keheningan dipangkas. |
+| Fitur akustik tidak valid | Coba WAV yang jelas, tidak terlalu senyap, dan berisi vokal berkelanjutan. |
+| Pelatihan berhenti karena data | Pastikan folder HC dan PD berisi WAV valid dari beberapa subjek unik per kelas. |
+| Port 8501 sudah dipakai | Jalankan `streamlit run app.py --server.port 8502`. |
+
+## Kontribusi
+
+Perubahan kode, dokumentasi, dan perbaikan reproduksibilitas dapat diajukan sebagai pull request. Sertakan ringkasan perubahan dan cara memverifikasinya. Jangan menyertakan rekaman suara atau data kesehatan pribadi dalam pull request.
+
+## Lisensi
+
+Lisensi proyek belum dicantumkan. Tambahkan berkas `LICENSE` sebelum mendistribusikan atau menggunakan ulang kode ini.

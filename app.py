@@ -1,14 +1,14 @@
 import streamlit as st
-import librosa
-import parselmouth
-from parselmouth.praat import call
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import joblib
+import io
+
+from features import FEATURE_COUNT, extract_features, load_audio
 
 st.set_page_config(
-    page_title="BioAcoustiX | Parkinson Telemonitoring",
+    page_title="BioAcoustiX | Eksperimen Analisis Vokal",
     page_icon="🎙️",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -67,6 +67,10 @@ st.markdown("""
 def load_artifacts():
     model = joblib.load("models/rf_parkinson.pkl")
     hc_baseline = np.load("models/hc_baseline.npy")
+    if getattr(model, "n_features_in_", None) != FEATURE_COUNT or hc_baseline.shape != (FEATURE_COUNT,):
+        raise ValueError("Artefak model tidak cocok dengan versi ekstraksi fitur.")
+    if 1 not in model.classes_:
+        raise ValueError("Model tidak memiliki kelas PD (label 1).")
     return model, hc_baseline
 
 model, hc_baseline = load_artifacts()
@@ -74,13 +78,14 @@ model, hc_baseline = load_artifacts()
 if "history" not in st.session_state:
     st.session_state["history"] = []
 
-st.markdown('<div class="hero-badge">BIOMEDICAL SIGNAL PROCESSING • MFCC + JITTER & SHIMMER</div>', unsafe_allow_html=True)
-st.title("🎙️ BioAcoustiX — Pemantauan Stabilitas Vokal Parkinson")
+st.markdown('<div class="hero-badge">EKSPERIMEN PEMROSESAN AUDIO • MFCC + FITUR AKUSTIK</div>', unsafe_allow_html=True)
+st.title("🎙️ BioAcoustiX — Eksperimen Analisis Fitur Vokal")
 st.caption("Analisis gabungan spektral MFCC serta perturbasi akustik Jitter dan Shimmer pada fonasi vokal /a/ berkelanjutan.")
+st.info("Prototipe riset/edukasi. Skor dan fitur bukan alat diagnosis, skrining klinis, atau penentu pengobatan.")
 
 with st.sidebar:
     st.markdown("### 🎛️ Panel Input Sesi")
-    session_label = st.text_input("Label Sesi / Pasien", value=f"Sesi #{len(st.session_state['history']) + 1}")
+    session_label = st.text_input("Label sesi", value=f"Sesi #{len(st.session_state['history']) + 1}")
     
     tab_mic, tab_file = st.tabs(["🎤 Mikrofon Langsung", "📁 Unggah File"])
     
@@ -117,60 +122,41 @@ with st.sidebar:
 if audio_source is not None:
     st.audio(audio_source, format="audio/wav")
     
-    audio_source.seek(0)
-    y, sr = librosa.load(audio_source, sr=22050)
-    y_trimmed, _ = librosa.effects.trim(y, top_db=25)
-    
-    if len(y_trimmed) < sr * 0.5:
-        st.warning("⚠️ Durasi suara terlalu singkat. Coba rekam ulang vokal 'AAAAA...' minimal 3 detik ya.")
-    else:
-        mfcc = librosa.feature.mfcc(y=y_trimmed, sr=sr, n_mfcc=13)
-        mfcc_mean = np.mean(mfcc.T, axis=0)
-        
-        sound = parselmouth.Sound(y_trimmed, sampling_frequency=sr)
-        pitch = call(sound, "To Pitch", 0.0, 75, 600)
-        mean_f0 = call(pitch, "Get mean", 0, 0, "Hertz")
-        point_process = call(sound, "To PointProcess (periodic, cc)", 75, 600)
-        jitter_val = call(point_process, "Get jitter (local)", 0, 0, 0.0001, 0.02, 1.3) * 100
-        shimmer_val = call([sound, point_process], "Get shimmer (local)", 0, 0, 0.0001, 0.02, 1.3, 1.6) * 100
-        
-        acoustic_feats = np.nan_to_num([jitter_val, shimmer_val, mean_f0], nan=0.0)
-        all_features = np.concatenate([mfcc_mean, acoustic_feats])
-        
-        prob_pd = model.predict_proba([all_features])[0][1] * 100
-        
-        if prob_pd < 40:
-            status = "Stabil (Mendekati Baseline)"
-            badge_color = "#00D4B4"
-            summary_note = "Pola spektral dan kestabilan getaran pita suara berada dalam rentang normal mendekati kelompok kontrol sehat."
-        elif prob_pd < 70:
-            status = "Waspada (Fluktuasi Akustik)"
-            badge_color = "#F59E0B"
-            summary_note = "Terdeteksi fluktuasi mikro pada periodisitas atau energi spektral vokal. Disarankan pemantauan berkala."
-        else:
-            status = "Degradasi Tinggi (Evaluasi Medis)"
-            badge_color = "#EF4444"
-            summary_note = "Ditemukan deviasi akustik signifikan yang mengindikasikan pola disartria hipokinetik. Perlu rujukan evaluasi klinis lebih lanjut."
+    try:
+        audio_source.seek(0)
+        y, sr = load_audio(io.BytesIO(audio_source.getvalue()))
+        all_features, y_trimmed = extract_features(y, sr, min_duration=3.0)
+    except Exception as exc:
+        st.warning(f"Audio tidak dapat dianalisis: {exc}")
+        all_features = None
+
+    if all_features is not None:
+        mfcc_mean = all_features[:13]
+        acoustic_feats = all_features[13:]
+        positive_idx = list(model.classes_).index(1)
+        prob_pd = model.predict_proba([all_features])[0][positive_idx] * 100
+        badge_color = "#38BDF8"
+        score_note = "Skor keluaran model ini bersifat eksperimental, bukan probabilitas diagnosis atau ukuran tingkat keparahan."
 
         if st.sidebar.button("💾 Simpan ke Log Pemantauan", type="primary", use_container_width=True):
             st.session_state["history"].append({
                 "Sesi": session_label,
                 "Sumber": source_name,
-                "Skor Anomali (%)": round(prob_pd, 2),
+                "Skor model PD (%)": round(prob_pd, 2),
                 "Jitter (%)": round(acoustic_feats[0], 2),
                 "Shimmer (%)": round(acoustic_feats[1], 2),
-                "Status": status
+                "Catatan": "Skor model eksperimental"
             })
             st.sidebar.success("Tercatat di log sesi!")
 
         c1, c2, c3 = st.columns(3)
-        c1.metric("Indeks Anomali Gabungan", f"{prob_pd:.1f}%", status)
+        c1.metric("Skor keluaran model (PD)", f"{prob_pd:.1f}%", "Bukan probabilitas diagnosis")
         c2.metric("Durasi Efektif Fonasi", f"{len(y_trimmed)/sr:.2f} detik", "Trimmed Silence")
-        c3.metric("Resolusi Sampling", f"{sr:,} Hz", "13 MFCC + 3 Akustik")
+        c3.metric("Resolusi Sampling", f"{sr:,} Hz", "13 MFCC + 3 fitur akustik")
 
         st.markdown(f"""
         <div class="analysis-card" style="border-left-color: {badge_color};">
-            <b>🩺 Interpretasi Sistem:</b> {summary_note}
+            <b>Catatan interpretasi:</b> {score_note} Hasil tidak boleh digunakan untuk diagnosis, keputusan pengobatan, atau menggantikan evaluasi tenaga kesehatan.
         </div>
         """, unsafe_allow_html=True)
 
@@ -179,32 +165,17 @@ if audio_source is not None:
         diff_shimmer = acoustic_feats[1] - hc_baseline[14]
         diff_f0 = acoustic_feats[2] - hc_baseline[15]
 
-        a1.metric("Jitter Lokal (Instabilitas Frekuensi)", f"{acoustic_feats[0]:.2f}%", f"{diff_jitter:+.2f}% vs Baseline Sehat", delta_color="inverse")
-        a2.metric("Shimmer Lokal (Instabilitas Amplitudo)", f"{acoustic_feats[1]:.2f}%", f"{diff_shimmer:+.2f}% vs Baseline Sehat", delta_color="inverse")
-        a3.metric("Frekuensi Dasar Rata-rata (Pitch F0)", f"{acoustic_feats[2]:.1f} Hz", f"{diff_f0:+.1f} Hz vs Baseline Sehat", delta_color="off")
-
-        jitter_desc = (
-            f"<b>Tinggi ({acoustic_feats[0]:.2f}% > batas normal 1.04%)</b> — menandakan adanya ketidakstabilan siklus waktu getaran pita suara akibat kekakuan otot laring."
-            if acoustic_feats[0] > 1.04 else
-            f"<b>Terkendali ({acoustic_feats[0]:.2f}% ≤ batas normal 1.04%)</b> — ketegangan pita suara menjaga periode frekuensi tetap konsisten."
-        )
-        shimmer_desc = (
-            f"<b>Meningkat ({acoustic_feats[1]:.2f}% > batas normal 3.81%)</b> — mengindikasikan fluktuasi amplitudo puncak akibat penutupan celah glotis yang kurang rapat."
-            if acoustic_feats[1] > 3.81 else
-            f"<b>Stabil ({acoustic_feats[1]:.2f}% ≤ batas normal 3.81%)</b> — kontrol tekanan aliran udara subglotis dan penutupan pita suara terjaga baik."
-        )
-        f0_desc = (
-            "cenderung merendah/monoton dibanding rata-rata kelompok sehat (karakteristik <i>hypophonia</i>)."
-            if diff_f0 < -15 else
-            "berada dalam rentang variasi nada dasar yang wajar."
-        )
+        a1.metric("Jitter Lokal", f"{acoustic_feats[0]:.2f}%", f"{diff_jitter:+.2f}% vs rerata sampel HC", delta_color="off")
+        a2.metric("Shimmer Lokal", f"{acoustic_feats[1]:.2f}%", f"{diff_shimmer:+.2f}% vs rerata sampel HC", delta_color="off")
+        a3.metric("Frekuensi Dasar Rata-rata (Pitch F0)", f"{acoustic_feats[2]:.1f} Hz", f"{diff_f0:+.1f} Hz vs rerata sampel HC", delta_color="off")
 
         st.markdown(f"""
         <div class="analysis-card">
-            <b>🔬 Analisis Perturbasi Biosinyal Glotal:</b><br>
-            • <b>Jitter:</b> {jitter_desc}<br>
-            • <b>Shimmer:</b> {shimmer_desc}<br>
-            • <b>Pitch F0:</b> Frekuensi dasar berada di <b>{acoustic_feats[2]:.1f} Hz</b>, {f0_desc}
+            <b>Ringkasan fitur akustik:</b><br>
+            • <b>Jitter lokal:</b> {acoustic_feats[0]:.2f}%<br>
+            • <b>Shimmer lokal:</b> {acoustic_feats[1]:.2f}%<br>
+            • <b>Pitch F0 rata-rata:</b> {acoustic_feats[2]:.1f} Hz<br>
+            Nilai ini deskriptif dan tidak memiliki ambang klinis yang ditetapkan oleh aplikasi.
         </div>
         """, unsafe_allow_html=True)
         col_gauge, col_mfcc = st.columns([1, 1.6])
@@ -214,18 +185,14 @@ if audio_source is not None:
                 mode="gauge+number",
                 value=prob_pd,
                 number={'suffix': "%", 'font': {'size': 42, 'color': '#F1F5F9'}},
-                title={'text': "<b>Skor Deviasi Akustik</b>", 'font': {'size': 16, 'color': '#94A3B8'}},
+                title={'text': "<b>Skor keluaran model (PD)</b>", 'font': {'size': 16, 'color': '#94A3B8'}},
                 gauge={
                     'axis': {'range': [0, 100], 'tickcolor': "#94A3B8"},
                     'bar': {'color': badge_color},
                     'bgcolor': "#0B1120",
                     'borderwidth': 1,
                     'bordercolor': "#334155",
-                    'steps': [
-                        {'range': [0, 40], 'color': "rgba(0, 212, 180, 0.15)"},
-                        {'range': [40, 70], 'color': "rgba(245, 158, 11, 0.15)"},
-                        {'range': [70, 100], 'color': "rgba(239, 68, 68, 0.15)"}
-                    ],
+                    'steps': [{'range': [0, 100], 'color': "rgba(56, 189, 248, 0.12)"}],
                 }
             ))
             fig_gauge.update_layout(paper_bgcolor="#162032", height=330, margin=dict(l=20, r=20, t=50, b=20))
@@ -234,10 +201,10 @@ if audio_source is not None:
         with col_mfcc:
             koef_idx = [f"MFCC-{i}" for i in range(1, 14)]
             fig_mfcc = go.Figure()
-            fig_mfcc.add_trace(go.Scatter(x=koef_idx, y=hc_baseline[:13], mode='lines+markers', name='Baseline Sehat (HC)', line=dict(color='#00D4B4', width=3, dash='dash'), marker=dict(size=8)))
+            fig_mfcc.add_trace(go.Scatter(x=koef_idx, y=hc_baseline[:13], mode='lines+markers', name='Rerata sampel HC pelatihan', line=dict(color='#00D4B4', width=3, dash='dash'), marker=dict(size=8)))
             fig_mfcc.add_trace(go.Scatter(x=koef_idx, y=mfcc_mean, mode='lines+markers', name='Rekaman Saat Ini', line=dict(color='#F43F5E', width=3), marker=dict(size=8, symbol='square')))
             fig_mfcc.update_layout(
-                title="<b>Perbandingan Spektral MFCC vs Baseline Sehat</b>",
+                title="<b>Perbandingan MFCC dengan rerata sampel HC pelatihan</b>",
                 paper_bgcolor="#162032", plot_bgcolor="#0B1120", font=dict(color="#F1F5F9"),
                 height=330, margin=dict(l=20, r=20, t=50, b=20),
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
@@ -254,8 +221,8 @@ if audio_source is not None:
         st.markdown(f"""
         <div class="analysis-card">
             <b>📊 Analisis Selubung Spektral (MFCC):</b><br>
-            Jarak deviasi spektral total terhadap acuan sehat adalah <b>{euclid_dist:.2f}</b>, dengan penyimpangan terbesar terdeteksi pada koefisien <b>{max_coef_name}</b> 
-            (selisih <b>{mfcc_diffs[max_idx]:.2f}</b>). Pergeseran pada koefisien orde rendah mencerminkan perubahan energi keseluruhan fonasi, sedangkan orde menengah–tinggi menunjukkan perubahan resonansi traktus vokal akibat keterbatasan gerak artikulator.
+            Jarak numerik terhadap rerata MFCC sampel HC pelatihan adalah <b>{euclid_dist:.2f}</b>; selisih terbesar ada pada koefisien <b>{max_coef_name}</b>
+            (selisih <b>{mfcc_diffs[max_idx]:.2f}</b>). Perbandingan ini hanya deskriptif dan dipengaruhi mikrofon, lingkungan, serta karakteristik rekaman.
         </div>
         """, unsafe_allow_html=True)
 
@@ -279,7 +246,7 @@ if audio_source is not None:
         <div class="analysis-card">
             <b>〰️ Analisis Domain Waktu (Waveform):</b><br>
             Sinyal aktif berdurasi <b>{len(y_trimmed)/sr:.2f} detik</b> memiliki amplitudo puncak <b>{peak_amp:.3f}</b> dan energi rata-rata (RMS) <b>{rms_energy:.4f}</b>. 
-            Ketidakrataan amplop gelombang pada rekaman vokal datar menandakan adanya modulasi amplitudo tak terkendali selama fase fonasi berkelanjutan.
+            Amplitudo puncak dan RMS adalah ringkasan sinyal rekaman, bukan indikator kondisi kesehatan.
         </div>
         """, unsafe_allow_html=True)
 
@@ -287,7 +254,7 @@ else:
     st.info("👈 Pilih tab **Mikrofon Langsung** untuk merekam fonasi vokal /a/, atau **Unggah File** untuk menguji dataset `.wav`.")
 
 st.markdown("---")
-st.subheader("📈 Tren Pemantauan Antar-Sesi (Telemonitoring Log)")
+st.subheader("📈 Riwayat skor model antar-sesi")
 
 if len(st.session_state["history"]) > 0:
     df_hist = pd.DataFrame(st.session_state["history"])
@@ -295,14 +262,14 @@ if len(st.session_state["history"]) > 0:
     
     with col_chart:
         fig_trend = go.Figure(go.Scatter(
-            x=df_hist["Sesi"], y=df_hist["Skor Anomali (%)"],
-            mode='lines+markers+text', text=df_hist["Skor Anomali (%)"].astype(str) + "%", textposition="top center",
+            x=df_hist["Sesi"], y=df_hist["Skor model PD (%)"],
+            mode='lines+markers+text', text=df_hist["Skor model PD (%)"].astype(str) + "%", textposition="top center",
             line=dict(color='#00D4B4', width=3), marker=dict(size=10, color='#F1F5F9', line=dict(width=2, color='#00D4B4'))
         ))
         fig_trend.update_layout(
             paper_bgcolor="#162032", plot_bgcolor="#0B1120", font=dict(color="#F1F5F9"),
             height=300, margin=dict(l=20, r=20, t=30, b=20),
-            yaxis=dict(range=[0, 110], title="Skor Anomali (%)", gridcolor="rgba(255,255,255,0.05)"),
+            yaxis=dict(range=[0, 110], title="Skor model untuk kelas PD (%)", gridcolor="rgba(255,255,255,0.05)"),
             xaxis=dict(gridcolor="rgba(255,255,255,0.05)")
         )
         st.plotly_chart(fig_trend, width="stretch")

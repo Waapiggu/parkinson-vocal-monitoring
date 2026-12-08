@@ -1,44 +1,30 @@
 import os
 import glob
 import joblib
-import librosa
-import parselmouth
-from parselmouth.praat import call
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import GroupKFold, cross_val_score
+from sklearn.model_selection import GroupKFold, cross_val_predict, cross_val_score
+from sklearn.metrics import balanced_accuracy_score, confusion_matrix, precision_score, recall_score
+
+from features import extract_features, load_audio
 
 os.makedirs("models", exist_ok=True)
 
-def extract_all_features(file_path, n_mfcc=13):
-    y, sr = librosa.load(file_path, sr=22050)
-    y_trimmed, _ = librosa.effects.trim(y, top_db=25)
-    
-    # 1. Ekstraksi 13 MFCC
-    mfcc = librosa.feature.mfcc(y=y_trimmed, sr=sr, n_mfcc=n_mfcc)
-    mfcc_mean = np.mean(mfcc.T, axis=0)
-    
-    # 2. Ekstraksi Jitter, Shimmer, dan Pitch F0 via Praat
-    sound = parselmouth.Sound(y_trimmed, sampling_frequency=sr)
-    pitch = call(sound, "To Pitch", 0.0, 75, 600)
-    mean_f0 = call(pitch, "Get mean", 0, 0, "Hertz")
-    
-    point_process = call(sound, "To PointProcess (periodic, cc)", 75, 600)
-    jitter_local = call(point_process, "Get jitter (local)", 0, 0, 0.0001, 0.02, 1.3) * 100
-    shimmer_local = call([sound, point_process], "Get shimmer (local)", 0, 0, 0.0001, 0.02, 1.3, 1.6) * 100
-    
-    acoustic_feats = np.nan_to_num([jitter_local, shimmer_local, mean_f0], nan=0.0)
-    return np.concatenate([mfcc_mean, acoustic_feats])
-
 X, y, groups, records = [], [], [], []
 hc_features = []
+errors = []
 
 print("Mengekstrak 13 MFCC + Jitter, Shimmer, dan Pitch F0...")
 
 for label_idx, folder_name in enumerate(["HC", "PD"]):
-    for file in glob.glob(f"dataset/{folder_name}/*.wav"):
-        feats = extract_all_features(file)
+    for file in sorted(glob.glob(f"dataset/{folder_name}/*.wav")):
+        try:
+            audio, sr = load_audio(file)
+            feats, _ = extract_features(audio, sr)
+        except Exception as exc:
+            errors.append(f"{file}: {exc}")
+            continue
         fname = os.path.basename(file)
         raw_id = os.path.splitext(fname)[0].split('_')[0]
         subject_id = f"{folder_name}_{raw_id}"
@@ -60,22 +46,56 @@ for label_idx, folder_name in enumerate(["HC", "PD"]):
         }
         records.append(row)
 
+if errors:
+    print(f"Peringatan: {len(errors)} file dilewati karena audio/fitur tidak valid:")
+    for error in errors:
+        print(f"- {error}")
+if not X:
+    raise SystemExit("Tidak ada rekaman yang dapat dipakai. Isi dataset/HC dan dataset/PD dengan file WAV.")
+if set(y) != {0, 1}:
+    raise SystemExit("Dataset harus memuat rekaman valid untuk kedua kelas: HC dan PD.")
+
 X = np.array(X)
 y = np.array(y)
 groups = np.array(groups)
 
-pd.DataFrame(records).to_csv("models/extracted_mfcc.csv", index=False)
 hc_baseline = np.mean(hc_features, axis=0)
-np.save("models/hc_baseline.npy", hc_baseline)
 
-n_splits = min(5, len(np.unique(groups)))
+n_groups = len(np.unique(groups))
+n_splits = min(5, n_groups)
+if n_splits < 2:
+    raise SystemExit("Evaluasi perlu sedikitnya dua subjek unik.")
+groups_per_class = {label: len(np.unique(groups[y == label])) for label in (0, 1)}
+if min(groups_per_class.values()) < 2:
+    raise SystemExit("Setiap kelas perlu sedikitnya dua subjek unik untuk evaluasi subject-wise.")
 gkf = GroupKFold(n_splits=n_splits)
 model = RandomForestClassifier(n_estimators=100, random_state=42)
-scores = cross_val_score(model, X, y, groups=groups, cv=gkf, scoring="accuracy")
+try:
+    scores = cross_val_score(model, X, y, groups=groups, cv=gkf, scoring="accuracy", error_score="raise")
+except ValueError as exc:
+    raise SystemExit(f"Validasi subject-wise gagal. Periksa jumlah subjek per kelas: {exc}") from exc
+
+# Out-of-fold predictions provide additional descriptive metrics. They are
+# exploratory estimates on this dataset, not clinical validation.
+try:
+    oof = cross_val_predict(model, X, y, groups=groups, cv=gkf, method="predict")
+except ValueError as exc:
+    raise SystemExit(f"Prediksi out-of-fold gagal: {exc}") from exc
 
 print(f"Akurasi Validasi Gabungan (Subject-Wise {n_splits}-Fold): {scores.mean()*100:.2f}%")
-print(f"Baseline Sehat -> Jitter: {hc_baseline[13]:.2f}% | Shimmer: {hc_baseline[14]:.2f}% | F0: {hc_baseline[15]:.1f} Hz")
+print(f"Balanced accuracy OOF: {balanced_accuracy_score(y, oof):.3f}")
+print(f"Recall/sensitivitas PD OOF: {recall_score(y, oof, pos_label=1, zero_division=0):.3f}")
+print(f"Precision PD OOF: {precision_score(y, oof, pos_label=1, zero_division=0):.3f}")
+print("Confusion matrix OOF (baris=aktual, kolom=prediksi; urutan label HC, PD):")
+cm = confusion_matrix(y, oof, labels=[0, 1])
+print(cm)
+specificity = cm[0, 0] / cm[0].sum() if cm[0].sum() else 0.0
+print(f"Spesifisitas HC OOF: {specificity:.3f}")
+print("Catatan: metrik ini bersifat eksploratif dan tidak membuktikan kinerja klinis.")
+print(f"Rerata sampel HC -> Jitter: {hc_baseline[13]:.2f}% | Shimmer: {hc_baseline[14]:.2f}% | F0: {hc_baseline[15]:.1f} Hz")
 
 model.fit(X, y)
+pd.DataFrame(records).to_csv("models/extracted_mfcc.csv", index=False)
+np.save("models/hc_baseline.npy", hc_baseline)
 joblib.dump(model, "models/rf_parkinson.pkl")
 print("Selesai! Model gabungan tersimpan di folder models/.")
