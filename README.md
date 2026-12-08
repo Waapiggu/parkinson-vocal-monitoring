@@ -90,25 +90,35 @@ Jika audio terlalu pendek, terlalu senyap, atau fitur periodik tidak dapat dihit
 
 Dataset audio tidak disertakan. CSV di `models/extracted_mfcc.csv` berisi contoh hasil ekstraksi fitur, bukan rekaman audio dan tidak cukup untuk mereproduksi pelatihan.
 
-Untuk melatih ulang, siapkan WAV berlabel di struktur berikut:
+Untuk melatih ulang, siapkan WAV berlabel dan metadata eksplisit. Nilai `file` adalah jalur relatif terhadap `dataset/`:
 
 ```text
 dataset/
+├── metadata.csv
 ├── HC/
 │   ├── HC001_sesi1.wav
 │   └── HC001_sesi2.wav
 └── PD/
-    ├── PD001_sesi1.wav
-    └── PD001_sesi2.wav
+    └── PD001_sesi1.wav
+```
+
+Contoh isi `dataset/metadata.csv`:
+
+```csv
+file,subject_id,label
+HC/HC001_sesi1.wav,HC001,HC
+HC/HC001_sesi2.wav,HC001,HC
+PD/PD001_sesi1.wav,PD001,PD
 ```
 
 Ketentuan penting:
 
-- `HC` adalah kelas kontrol dan `PD` adalah kelas Parkinson sesuai label dataset sumber.
-- Gunakan ID anonim yang konsisten pada nama file untuk semua rekaman dari subjek yang sama. Skrip saat ini mengambil teks sebelum garis bawah pertama sebagai ID subjek.
-- Setiap kelas perlu memiliki beberapa subjek unik. Rekaman berulang dari orang yang sama tidak dihitung sebagai subjek independen.
+- `label` harus bernilai `HC` atau `PD` sesuai label dataset sumber.
+- `subject_id` harus anonim dan konsisten untuk semua rekaman orang yang sama. Skrip memakai kolom ini secara langsung, bukan menebak ID dari nama file.
+- `file` harus menunjuk ke file WAV di dalam folder `dataset/`; jalur di luar folder ditolak.
+- Setiap kelas perlu memiliki beberapa subjek unik. Satu `subject_id` tidak boleh muncul pada kedua label.
 - Pastikan sumber, izin/lisensi, definisi label, dan protokol perekaman dataset terdokumentasi.
-- Jangan menaruh data pribadi atau rekaman sensitif ke repositori publik.
+- Jangan menaruh metadata, identitas, atau rekaman sensitif ke repositori publik. `dataset/metadata.csv` dan file audio diabaikan oleh Git.
 
 Setelah dataset tersedia, aktifkan lingkungan virtual dan jalankan:
 
@@ -124,7 +134,7 @@ Skrip akan melewati dan melaporkan file yang gagal dibaca atau tidak menghasilka
 
 ### Evaluasi model
 
-Skrip memakai `GroupKFold` untuk menjaga rekaman dari satu subjek tetap berada pada kelompok fold yang sama. Skrip mencetak akurasi, balanced accuracy, sensitivitas, precision, spesifisitas, dan confusion matrix dari prediksi out-of-fold.
+Skrip memakai `StratifiedGroupKFold` untuk menjaga rekaman dari satu subjek tetap bersama sambil mempertahankan proporsi kelas sebisa mungkin. Skrip mencetak akurasi, balanced accuracy, sensitivitas, precision, spesifisitas, dan confusion matrix dari prediksi out-of-fold.
 
 Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset kecil dapat menghasilkan angka yang tidak stabil. Sebelum mengklaim model dapat digunakan secara umum, evaluasi perlu dilakukan pada subjek independen dan, bila memungkinkan, pada sumber rekaman lain yang tidak dipakai selama pelatihan.
 
@@ -137,6 +147,7 @@ Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset ke
 ├── train.py                     # Ekstraksi dataset dan pelatihan model
 ├── requirements.txt             # Dependensi Python
 ├── dataset/
+│   ├── metadata.csv              # Metadata lokal; tidak dilacak Git
 │   ├── HC/                      # WAV kelas kontrol; disediakan pengguna
 │   └── PD/                      # WAV kelas PD; disediakan pengguna
 └── models/

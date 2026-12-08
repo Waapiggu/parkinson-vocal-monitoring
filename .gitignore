@@ -4,3 +4,5 @@ __pycache__/
 .DS_Store
 *.wav
 *.zip
+*.rar
+/dataset/metadata.csv
