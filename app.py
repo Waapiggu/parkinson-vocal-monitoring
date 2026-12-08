@@ -8,7 +8,7 @@ import io
 from features import FEATURE_COUNT, extract_features, load_audio
 
 st.set_page_config(
-    page_title="BioAcoustiX | Eksperimen Analisis Vokal",
+    page_title="BioAcoustiX | Eksperimen Analisis Tuturan",
     page_icon="🎙️",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -78,10 +78,10 @@ model, hc_baseline = load_artifacts()
 if "history" not in st.session_state:
     st.session_state["history"] = []
 
-st.markdown('<div class="hero-badge">EKSPERIMEN PEMROSESAN AUDIO • MFCC + FITUR AKUSTIK</div>', unsafe_allow_html=True)
-st.title("🎙️ BioAcoustiX — Eksperimen Analisis Fitur Vokal")
-st.caption("Analisis gabungan spektral MFCC serta perturbasi akustik Jitter dan Shimmer pada fonasi vokal /a/ berkelanjutan.")
-st.info("Prototipe riset/edukasi. Skor dan fitur bukan alat diagnosis, skrining klinis, atau penentu pengobatan.")
+st.markdown('<div class="hero-badge">EKSPERIMEN PEMROSESAN AUDIO • BACA-TEKS</div>', unsafe_allow_html=True)
+st.title("🎙️ BioAcoustiX — Eksperimen Analisis Tuturan")
+st.caption("Analisis fitur MFCC, jitter, shimmer, dan pitch pada rekaman baca-teks berbahasa Inggris. Model dilatih pada subset MDVR-KCL.")
+st.info("Prototipe riset/edukasi dengan 37 subjek (21 HC, 16 PD). Skor dan fitur bukan alat diagnosis, skrining klinis, atau penentu pengobatan.")
 
 with st.sidebar:
     st.markdown("### 🎛️ Panel Input Sesi")
@@ -95,27 +95,40 @@ with st.sidebar:
     with tab_mic:
         st.markdown("""
         <div class="protocol-box">
-            <b>📋 Protokol Rekaman Vokal:</b><br>
-            1. Posisikan mic ±10–15 cm dari mulut.<br>
-            2. Tarik napas dalam-dalam.<br>
-            3. Klik ikon mic, lalu ucapkan vokal <b>"AAAAA..."</b> dengan nada datar selama <b>3–5 detik</b>.<br>
-            4. Klik stop setelah selesai.
+            <b>📋 Protokol Rekaman Baca-Teks:</b><br>
+            1. Gunakan tempat tenang dan posisikan mikrofon sekitar 10–15 cm dari mulut.<br>
+            2. Baca teks contoh di bawah dengan suara wajar, jelas, dan tanpa terburu-buru.<br>
+            3. Rekam seluruh teks (biasanya lebih dari 30 detik), lalu hentikan rekaman.<br>
+            4. Hasil paling sebanding bila menggunakan rekaman baca-teks MDVR-KCL.
         </div>
         """, unsafe_allow_html=True)
         
-        mic_audio = st.audio_input("Mulai Rekam Vokal /a/")
+        with st.expander("Tampilkan teks baca (bahasa Inggris)"):
+            st.write(
+                "The North Wind and the Sun were disputing which was the stronger, "
+                "when a traveler came along wrapped in a warm cloak. They agreed "
+                "that the one who first succeeded in making the traveler take his "
+                "cloak off should be considered stronger than the other. Then the "
+                "North Wind blew as hard as he could, but the more he blew the more "
+                "closely did the traveler fold his cloak around him; and at last the "
+                "North Wind gave up the attempt. Then the Sun shone out warmly, and "
+                "immediately the traveler took off his cloak. And so the North Wind "
+                "was obliged to confess that the Sun was the stronger of the two."
+            )
+
+        mic_audio = st.audio_input("Mulai Rekam Tuturan")
         if mic_audio is not None:
             audio_source = mic_audio
             source_name = f"Mic_{session_label.replace(' ', '_')}.wav"
 
     with tab_file:
-        uploaded_file = st.file_uploader("Pilih rekaman dataset (.wav)", type=["wav"])
+        uploaded_file = st.file_uploader("Pilih rekaman baca-teks (.wav)", type=["wav"])
         if uploaded_file is not None:
             audio_source = uploaded_file
             source_name = uploaded_file.name
 
     st.markdown("---")
-    if st.button("🗑️ Reset Riwayat Monitoring", use_container_width=True):
+    if st.button("🗑️ Reset Riwayat Eksperimen", use_container_width=True):
         st.session_state["history"] = []
         st.rerun()
 
@@ -125,7 +138,7 @@ if audio_source is not None:
     try:
         audio_source.seek(0)
         y, sr = load_audio(io.BytesIO(audio_source.getvalue()))
-        all_features, y_trimmed = extract_features(y, sr, min_duration=3.0)
+        all_features, y_trimmed = extract_features(y, sr, min_duration=30.0)
     except Exception as exc:
         st.warning(f"Audio tidak dapat dianalisis: {exc}")
         all_features = None
@@ -138,7 +151,7 @@ if audio_source is not None:
         badge_color = "#38BDF8"
         score_note = "Skor keluaran model ini bersifat eksperimental, bukan probabilitas diagnosis atau ukuran tingkat keparahan."
 
-        if st.sidebar.button("💾 Simpan ke Log Pemantauan", type="primary", use_container_width=True):
+        if st.sidebar.button("💾 Simpan ke Log Eksperimen", type="primary", use_container_width=True):
             st.session_state["history"].append({
                 "Sesi": session_label,
                 "Sumber": source_name,
@@ -151,7 +164,7 @@ if audio_source is not None:
 
         c1, c2, c3 = st.columns(3)
         c1.metric("Skor keluaran model (PD)", f"{prob_pd:.1f}%", "Bukan probabilitas diagnosis")
-        c2.metric("Durasi Efektif Fonasi", f"{len(y_trimmed)/sr:.2f} detik", "Trimmed Silence")
+        c2.metric("Durasi Tuturan Efektif", f"{len(y_trimmed)/sr:.2f} detik", "Setelah pemangkasan senyap")
         c3.metric("Resolusi Sampling", f"{sr:,} Hz", "13 MFCC + 3 fitur akustik")
 
         st.markdown(f"""
@@ -251,10 +264,10 @@ if audio_source is not None:
         """, unsafe_allow_html=True)
 
 else:
-    st.info("👈 Pilih tab **Mikrofon Langsung** untuk merekam fonasi vokal /a/, atau **Unggah File** untuk menguji dataset `.wav`.")
+    st.info("👈 Rekam atau unggah tuturan baca-teks bahasa Inggris. Rekam seluruh teks contoh; minimal 30 detik suara efektif diperlukan.")
 
 st.markdown("---")
-st.subheader("📈 Riwayat skor model antar-sesi")
+st.subheader("📈 Riwayat skor model antar-sesi eksperimen")
 
 if len(st.session_state["history"]) > 0:
     df_hist = pd.DataFrame(st.session_state["history"])
@@ -277,4 +290,4 @@ if len(st.session_state["history"]) > 0:
     with col_table:
         st.dataframe(df_hist, width="stretch", height=300)
 else:
-    st.caption("Belum ada sesi yang disimpan. Klik **Simpan ke Log Pemantauan** setelah merekam atau mengunggah audio.")
+    st.caption("Belum ada sesi yang disimpan. Klik **Simpan ke Log Eksperimen** setelah merekam atau mengunggah audio.")

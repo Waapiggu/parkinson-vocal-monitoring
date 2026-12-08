@@ -1,6 +1,6 @@
 # BioAcoustiX
 
-**Prototipe analisis fitur vokal berbasis audio untuk eksplorasi machine learning.** Aplikasi menerima rekaman fonasi vokal /a/, menghitung fitur akustik, lalu menampilkan keluaran model Random Forest dan perbandingan fitur terhadap rerata sampel HC pada data pelatihan.
+**Prototipe analisis fitur tuturan untuk eksplorasi machine learning.** Aplikasi menerima rekaman baca-teks bahasa Inggris, menghitung fitur akustik, lalu menampilkan keluaran model Random Forest dan perbandingan fitur terhadap rerata sampel HC pada data pelatihan.
 
 > **Penting:** proyek ini hanya untuk pembelajaran dan eksplorasi teknis. Aplikasi bukan alat diagnosis, skrining klinis, pemantauan medis, atau penentu pengobatan. Skor model bukan probabilitas seseorang mengidap Parkinson dan tidak boleh digunakan untuk mengambil keputusan kesehatan.
 
@@ -12,13 +12,13 @@
 | Rekaman mikrofon dan unggah WAV | Tersedia |
 | Ekstraksi fitur audio | Tersedia |
 | Artefak model contoh | Disertakan di repositori |
-| Dataset audio untuk pelatihan ulang | 20 rekaman publik MDVR-KCL disertakan |
+| Dataset audio untuk pelatihan ulang | 37 rekaman baca-teks MDVR-KCL disertakan (21 HC, 16 PD) |
 | Validasi klinis | Belum dilakukan |
 
 ## Fitur aplikasi
 
-- Merekam fonasi vokal /a/ dari mikrofon atau menerima file `.wav`.
-- Memeriksa durasi efektif minimal 3 detik, volume sinyal, dan kelayakan fitur akustik.
+- Merekam atau menerima file `.wav` berisi baca-teks bahasa Inggris.
+- Memeriksa durasi baca-teks efektif minimal 30 detik, volume sinyal, dan kelayakan fitur akustik.
 - Mengekstrak 13 koefisien MFCC rata-rata, jitter lokal, shimmer lokal, dan pitch F0 rata-rata.
 - Menampilkan skor keluaran model untuk kelas PD, ringkasan fitur, grafik MFCC, serta waveform.
 - Menampilkan riwayat sesi selama sesi aplikasi aktif. Riwayat akan hilang saat sesi berakhir atau direset.
@@ -79,8 +79,8 @@ Jangan memuat berkas pickle/joblib dari sumber yang tidak dipercaya karena berka
 ## Cara menggunakan
 
 1. Buka aplikasi di browser.
-2. Pilih **Mikrofon Langsung** untuk merekam vokal /a/ atau **Unggah File** untuk memilih WAV.
-3. Rekam vokal dengan nada relatif datar selama 3–5 detik. Aplikasi menganalisis bagian suara efektif setelah keheningan dipangkas.
+2. Pilih **Mikrofon Langsung** untuk membaca teks contoh bahasa Inggris, atau **Unggah File** untuk memilih WAV baca-teks.
+3. Baca seluruh teks contoh dengan suara wajar. Pastikan bagian tuturan efektif berdurasi sekurangnya 30 detik; keheningan dipangkas sebelum ekstraksi fitur.
 4. Tinjau skor dan fitur sebagai keluaran eksperimen saja.
 5. Secara opsional, simpan hasil ke riwayat sesi. Riwayat disimpan sementara di memori sesi Streamlit.
 
@@ -88,9 +88,9 @@ Jika audio terlalu pendek, terlalu senyap, atau fitur periodik tidak dapat dihit
 
 ## Dataset dan pelatihan ulang
 
-Repositori ini menyertakan subset 20 rekaman baca-teks dari dataset publik MDVR-KCL: 10 HC dan 10 PD. Sumber, atribusi, dan lisensinya dicatat di [`dataset/README.md`](dataset/README.md). CSV di `models/extracted_mfcc.csv` berisi fitur hasil ekstraksi dari subset tersebut.
+Repositori ini menyertakan semua 37 rekaman baca-teks MDVR-KCL: 21 HC dan 16 PD, dengan satu rekaman per subjek. Sumber, atribusi, dan lisensinya dicatat di [`dataset/README.md`](dataset/README.md). CSV di `models/extracted_mfcc.csv` berisi fitur hasil ekstraksi dari data tersebut.
 
-**Kesesuaian tugas:** rekaman dataset ini berupa baca-teks berdurasi panjang. Antarmuka aplikasi saat ini mengarahkan pengguna merekam vokal /a/ selama 3–5 detik. Karena protokol latih dan protokol penggunaan berbeda, metrik validasi dataset ini tidak menunjukkan kinerja pada rekaman vokal /a/.
+**Kesesuaian tugas:** model dan antarmuka menggunakan tugas baca-teks, bukan fonasi vokal /a/. Contoh teks di aplikasi adalah “The North Wind and the Sun”, salah satu bacaan pada protokol dataset. Data tetap kecil (37 subjek) dan berasal dari satu sumber rekaman; hasil tidak membuktikan model bekerja pada pembicara, perangkat, atau lingkungan lain.
 
 Untuk melatih ulang, siapkan WAV berlabel dan metadata eksplisit. Nilai `file` adalah jalur relatif terhadap `dataset/`:
 
@@ -117,7 +117,7 @@ Ketentuan penting:
 
 - `label` harus bernilai `HC` atau `PD` sesuai label dataset sumber.
 - `subject_id` harus anonim dan konsisten untuk semua rekaman orang yang sama. Skrip memakai kolom ini secara langsung, bukan menebak ID dari nama file.
-- `file` harus menunjuk ke file WAV di dalam folder `dataset/`; jalur di luar folder ditolak.
+- `file` harus menunjuk ke file WAV di dalam folder `dataset/`; jalur di luar folder ditolak. Untuk dibandingkan dengan model yang ada, rekaman harus berupa baca-teks bahasa Inggris dengan protokol yang sama.
 - Setiap kelas perlu memiliki beberapa subjek unik. Satu `subject_id` tidak boleh muncul pada kedua label.
 - Pastikan sumber, izin/lisensi, definisi label, dan protokol perekaman dataset terdokumentasi.
 - Gunakan ulang dataset hanya sesuai lisensinya. Jangan tambahkan metadata identitas atau rekaman lain ke repositori publik tanpa izin/lisensi yang sesuai.
@@ -137,6 +137,8 @@ Skrip akan melewati dan melaporkan file yang gagal dibaca atau tidak menghasilka
 ### Evaluasi model
 
 Skrip memakai `StratifiedGroupKFold` untuk menjaga rekaman dari satu subjek tetap bersama sambil mempertahankan proporsi kelas sebisa mungkin. Skrip mencetak akurasi, balanced accuracy, sensitivitas, precision, spesifisitas, dan confusion matrix dari prediksi out-of-fold.
+
+Pada 37 subjek yang disertakan, evaluasi subject-wise 5-fold menghasilkan akurasi 62,86%, balanced accuracy 0,615, sensitivitas PD 0,562, dan spesifisitas HC 0,667. Ini hanya hasil eksploratif dari satu sumber data dengan sampel kecil.
 
 Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset kecil dapat menghasilkan angka yang tidak stabil. Sebelum mengklaim model dapat digunakan secara umum, evaluasi perlu dilakukan pada subjek independen dan, bila memungkinkan, pada sumber rekaman lain yang tidak dipakai selama pelatihan.
 
@@ -174,8 +176,8 @@ Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset ke
 | --- | --- |
 | `ModuleNotFoundError` | Pastikan virtual environment aktif dan jalankan `python -m pip install -r requirements.txt`. |
 | Artefak model tidak ditemukan | Pastikan `models/rf_parkinson.pkl` dan `models/hc_baseline.npy` ada. |
-| Audio terlalu pendek | Gunakan fonasi efektif minimal 3 detik setelah keheningan dipangkas. |
-| Fitur akustik tidak valid | Coba WAV yang jelas, tidak terlalu senyap, dan berisi vokal berkelanjutan. |
+| Audio terlalu pendek | Rekam seluruh teks baca; aplikasi memerlukan tuturan efektif minimal 30 detik setelah keheningan dipangkas. |
+| Fitur akustik tidak valid | Coba rekaman baca-teks yang jelas, tidak terlalu senyap, dan tanpa musik atau suara orang lain. |
 | Pelatihan berhenti karena data | Pastikan folder HC dan PD berisi WAV valid dari beberapa subjek unik per kelas. |
 | Port 8501 sudah dipakai | Jalankan `streamlit run app.py --server.port 8502`. |
 
