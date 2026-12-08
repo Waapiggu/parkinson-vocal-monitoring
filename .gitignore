@@ -6,3 +6,6 @@ __pycache__/
 *.zip
 *.rar
 /dataset/metadata.csv
+!/dataset/metadata.csv
+!/dataset/HC/*.wav
+!/dataset/PD/*.wav

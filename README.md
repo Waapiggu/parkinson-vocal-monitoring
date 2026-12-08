@@ -12,7 +12,7 @@
 | Rekaman mikrofon dan unggah WAV | Tersedia |
 | Ekstraksi fitur audio | Tersedia |
 | Artefak model contoh | Disertakan di repositori |
-| Dataset audio untuk pelatihan ulang | Belum disertakan |
+| Dataset audio untuk pelatihan ulang | 20 rekaman publik MDVR-KCL disertakan |
 | Validasi klinis | Belum dilakukan |
 
 ## Fitur aplikasi
@@ -88,7 +88,9 @@ Jika audio terlalu pendek, terlalu senyap, atau fitur periodik tidak dapat dihit
 
 ## Dataset dan pelatihan ulang
 
-Dataset audio tidak disertakan. CSV di `models/extracted_mfcc.csv` berisi contoh hasil ekstraksi fitur, bukan rekaman audio dan tidak cukup untuk mereproduksi pelatihan.
+Repositori ini menyertakan subset 20 rekaman baca-teks dari dataset publik MDVR-KCL: 10 HC dan 10 PD. Sumber, atribusi, dan lisensinya dicatat di [`dataset/README.md`](dataset/README.md). CSV di `models/extracted_mfcc.csv` berisi fitur hasil ekstraksi dari subset tersebut.
+
+**Kesesuaian tugas:** rekaman dataset ini berupa baca-teks berdurasi panjang. Antarmuka aplikasi saat ini mengarahkan pengguna merekam vokal /a/ selama 3–5 detik. Karena protokol latih dan protokol penggunaan berbeda, metrik validasi dataset ini tidak menunjukkan kinerja pada rekaman vokal /a/.
 
 Untuk melatih ulang, siapkan WAV berlabel dan metadata eksplisit. Nilai `file` adalah jalur relatif terhadap `dataset/`:
 
@@ -118,7 +120,7 @@ Ketentuan penting:
 - `file` harus menunjuk ke file WAV di dalam folder `dataset/`; jalur di luar folder ditolak.
 - Setiap kelas perlu memiliki beberapa subjek unik. Satu `subject_id` tidak boleh muncul pada kedua label.
 - Pastikan sumber, izin/lisensi, definisi label, dan protokol perekaman dataset terdokumentasi.
-- Jangan menaruh metadata, identitas, atau rekaman sensitif ke repositori publik. `dataset/metadata.csv` dan file audio diabaikan oleh Git.
+- Gunakan ulang dataset hanya sesuai lisensinya. Jangan tambahkan metadata identitas atau rekaman lain ke repositori publik tanpa izin/lisensi yang sesuai.
 
 Setelah dataset tersedia, aktifkan lingkungan virtual dan jalankan:
 
@@ -147,9 +149,10 @@ Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset ke
 ├── train.py                     # Ekstraksi dataset dan pelatihan model
 ├── requirements.txt             # Dependensi Python
 ├── dataset/
-│   ├── metadata.csv              # Metadata lokal; tidak dilacak Git
-│   ├── HC/                      # WAV kelas kontrol; disediakan pengguna
-│   └── PD/                      # WAV kelas PD; disediakan pengguna
+│   ├── README.md                # Sumber, atribusi, dan lisensi dataset
+│   ├── metadata.csv             # Indeks rekaman/subjek/label
+│   ├── HC/                      # Rekaman kontrol dari subset MDVR-KCL
+│   └── PD/                      # Rekaman PD dari subset MDVR-KCL
 └── models/
     ├── rf_parkinson.pkl         # Model Random Forest
     ├── hc_baseline.npy          # Rerata fitur HC untuk visualisasi
