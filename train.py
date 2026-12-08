@@ -5,14 +5,19 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     balanced_accuracy_score,
     confusion_matrix,
     precision_score,
     recall_score,
 )
-from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict, cross_val_score
+from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
 
 from features import extract_features, load_audio
 
@@ -20,9 +25,62 @@ from features import extract_features, load_audio
 ROOT = Path(__file__).resolve().parent
 DATASET_DIR = ROOT / "dataset"
 MODEL_DIR = ROOT / "models"
+MODEL_PATH = MODEL_DIR / "speech_model.pkl"
 METADATA_PATH = DATASET_DIR / "metadata.csv"
 REQUIRED_COLUMNS = {"file", "subject_id", "label"}
 LABEL_TO_INT = {"HC": 0, "PD": 1}
+REPEATED_CV_SEEDS = (42, 73, 101)
+PARAM_GRID = [
+    {
+        "scale": [StandardScaler()],
+        "model": [LogisticRegression(max_iter=3000, class_weight="balanced")],
+        "model__C": [0.1, 1, 10],
+    },
+    {
+        "scale": [StandardScaler()],
+        "model": [CalibratedClassifierCV(
+            estimator=SVC(class_weight="balanced"), method="sigmoid", cv=3, ensemble=False
+        )],
+        "model__estimator__C": [0.1, 1, 10],
+    },
+    {
+        "model": [
+            RandomForestClassifier(
+                n_estimators=300, class_weight="balanced", n_jobs=1, random_state=42
+            )
+        ],
+        "model__max_depth": [3, None],
+        "model__min_samples_leaf": [2, 4],
+    },
+    {
+        "model": [
+            ExtraTreesClassifier(
+                n_estimators=300, class_weight="balanced", n_jobs=1, random_state=42
+            )
+        ],
+        "model__max_depth": [3, None],
+        "model__min_samples_leaf": [2, 4],
+    },
+]
+
+
+def make_search(X, y, groups, random_state, n_splits=3):
+    groups_per_class = [len(np.unique(groups[y == label])) for label in LABEL_TO_INT.values()]
+    n_splits = min(n_splits, *groups_per_class)
+    if n_splits < 2:
+        raise SystemExit("Nested validasi memerlukan sedikitnya dua subjek per kelas.")
+    splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+    splits = list(splitter.split(X, y, groups))
+    estimator = Pipeline([("scale", "passthrough"), ("model", ExtraTreesClassifier())])
+    return GridSearchCV(
+        estimator,
+        PARAM_GRID,
+        scoring="balanced_accuracy",
+        cv=splits,
+        n_jobs=-1,
+        refit=True,
+        error_score="raise",
+    )
 
 
 def load_metadata():
@@ -118,44 +176,77 @@ def main():
     if set(y) != set(LABEL_TO_INT.values()):
         raise SystemExit("Dataset valid harus mencakup kedua kelas: HC dan PD.")
 
-    groups_per_class = {
-        label: len(np.unique(groups[y == label])) for label in LABEL_TO_INT.values()
-    }
+    groups_per_class = {label: len(np.unique(groups[y == label])) for label in LABEL_TO_INT.values()}
     n_splits = min(5, *groups_per_class.values())
     if n_splits < 2:
         raise SystemExit("Evaluasi perlu sedikitnya dua subjek unik di setiap kelas.")
 
-    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
-    splits = list(cv.split(X, y, groups))
-    for fold_index, (train_index, test_index) in enumerate(splits, start=1):
-        if len(np.unique(y[train_index])) < 2 or len(np.unique(y[test_index])) < 2:
-            raise SystemExit(
-                f"Fold {fold_index} tidak mencakup kedua kelas. Tambah subjek atau seimbangkan metadata."
+    print(
+        "Perbandingan nested subject-wise: 3 pengulangan × 5 fold; "
+        "model dan parameter dipilih di fold pelatihan."
+    )
+    oof_actual, oof_predictions, fold_balanced_scores = [], [], []
+    for seed in REPEATED_CV_SEEDS:
+        outer = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+        for fold_index, (train_index, test_index) in enumerate(outer.split(X, y, groups), start=1):
+            if len(np.unique(y[train_index])) < 2 or len(np.unique(y[test_index])) < 2:
+                raise SystemExit(
+                    f"Fold {fold_index} tidak mencakup kedua kelas. Tambah subjek atau seimbangkan metadata."
+                )
+            if set(groups[train_index]) & set(groups[test_index]):
+                raise SystemExit("Kebocoran subjek ditemukan antara fold train dan evaluasi.")
+
+            search = make_search(
+                X[train_index],
+                y[train_index],
+                groups[train_index],
+                random_state=seed + fold_index,
             )
+            search.fit(X[train_index], y[train_index])
+            predictions = search.best_estimator_.predict(X[test_index])
+            oof_actual.extend(y[test_index].tolist())
+            oof_predictions.extend(predictions.tolist())
+            fold_balanced_scores.append(balanced_accuracy_score(y[test_index], predictions))
 
-    model = RandomForestClassifier(n_estimators=100, random_state=42, class_weight="balanced")
-    try:
-        scores = cross_val_score(model, X, y, cv=splits, scoring="accuracy", error_score="raise")
-        oof = cross_val_predict(model, X, y, cv=splits, method="predict")
-    except ValueError as exc:
-        raise SystemExit(f"Evaluasi subject-wise gagal: {exc}") from exc
-
-    print(f"Akurasi subject-wise {n_splits}-fold: {scores.mean() * 100:.2f}%")
-    print(f"Balanced accuracy OOF: {balanced_accuracy_score(y, oof):.3f}")
-    print(f"Sensitivitas PD OOF: {recall_score(y, oof, pos_label=1, zero_division=0):.3f}")
-    print(f"Precision PD OOF: {precision_score(y, oof, pos_label=1, zero_division=0):.3f}")
-    cm = confusion_matrix(y, oof, labels=[0, 1])
-    print("Confusion matrix OOF (aktual × prediksi; HC, PD):")
+    oof_actual = np.asarray(oof_actual)
+    oof_predictions = np.asarray(oof_predictions)
+    accuracy = np.mean(oof_actual == oof_predictions)
+    print(f"Akurasi OOF berulang: {accuracy * 100:.2f}%")
+    print(
+        "Balanced accuracy OOF: "
+        f"{balanced_accuracy_score(oof_actual, oof_predictions):.3f} "
+        f"(rerata fold {np.mean(fold_balanced_scores):.3f} ± {np.std(fold_balanced_scores):.3f})"
+    )
+    print(
+        "Sensitivitas PD OOF: "
+        f"{recall_score(oof_actual, oof_predictions, pos_label=1, zero_division=0):.3f}"
+    )
+    print(
+        "Precision PD OOF: "
+        f"{precision_score(oof_actual, oof_predictions, pos_label=1, zero_division=0):.3f}"
+    )
+    cm = confusion_matrix(oof_actual, oof_predictions, labels=[0, 1])
+    print("Confusion matrix OOF berulang (aktual × prediksi; HC, PD):")
     print(cm)
     specificity = cm[0, 0] / cm[0].sum() if cm[0].sum() else 0.0
     print(f"Spesifisitas HC OOF: {specificity:.3f}")
     print("Metrik ini eksploratif dan bukan bukti validasi klinis.")
 
+    final_search = make_search(X, y, groups, random_state=2026, n_splits=n_splits)
+    final_search.fit(X, y)
+    model = final_search.best_estimator_
+    selected_model = model.named_steps["model"]
+    selected_params = {
+        key.split("__", 1)[1]: value
+        for key, value in final_search.best_params_.items()
+        if key.startswith("model__")
+    }
+    print(f"Model final: {type(selected_model).__name__}; parameter: {selected_params}")
+
     hc_baseline = X[y == 0].mean(axis=0)
-    model.fit(X, y)
     pd.DataFrame(records).to_csv(MODEL_DIR / "extracted_mfcc.csv", index=False)
     np.save(MODEL_DIR / "hc_baseline.npy", hc_baseline)
-    joblib.dump(model, MODEL_DIR / "rf_parkinson.pkl")
+    joblib.dump(model, MODEL_PATH)
     print("Model dan baseline tersimpan di folder models/.")
 
 

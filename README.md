@@ -1,6 +1,6 @@
 # BioAcoustiX
 
-**Prototipe analisis fitur tuturan untuk eksplorasi machine learning.** Aplikasi menerima rekaman baca-teks bahasa Inggris, menghitung fitur akustik, lalu menampilkan keluaran model Random Forest dan perbandingan fitur terhadap rerata sampel HC pada data pelatihan.
+**Prototipe analisis fitur tuturan untuk eksplorasi machine learning.** Aplikasi menerima rekaman baca-teks bahasa Inggris, menghitung fitur akustik, lalu menampilkan keluaran model terpilih melalui nested cross-validation dan perbandingan fitur terhadap rerata sampel HC pada data pelatihan.
 
 > **Penting:** proyek ini hanya untuk pembelajaran dan eksplorasi teknis. Aplikasi bukan alat diagnosis, skrining klinis, pemantauan medis, atau penentu pengobatan. Skor model bukan probabilitas seseorang mengidap Parkinson dan tidak boleh digunakan untuk mengambil keputusan kesehatan.
 
@@ -29,7 +29,7 @@
 flowchart LR
     A[Rekam atau unggah WAV] --> B[Validasi durasi dan sinyal]
     B --> C[Ekstraksi 13 MFCC, jitter, shimmer, F0]
-    C --> D[Model Random Forest]
+    C --> D[Model hasil seleksi cross-validation]
     D --> E[Skor model dan visualisasi deskriptif]
 ```
 
@@ -71,7 +71,7 @@ streamlit run app.py
 
 Secara bawaan, Streamlit membuka aplikasi di `http://localhost:8501`. Aplikasi membutuhkan kedua artefak berikut:
 
-- `models/rf_parkinson.pkl`
+- `models/speech_model.pkl`
 - `models/hc_baseline.npy`
 
 Jangan memuat berkas pickle/joblib dari sumber yang tidak dipercaya karena berkas tersebut dapat menjalankan kode saat dimuat.
@@ -132,13 +132,13 @@ Skrip akan melewati dan melaporkan file yang gagal dibaca atau tidak menghasilka
 
 - `models/extracted_mfcc.csv`
 - `models/hc_baseline.npy`
-- `models/rf_parkinson.pkl`
+- `models/speech_model.pkl`
 
 ### Evaluasi model
 
 Skrip memakai `StratifiedGroupKFold` untuk menjaga rekaman dari satu subjek tetap bersama sambil mempertahankan proporsi kelas sebisa mungkin. Skrip mencetak akurasi, balanced accuracy, sensitivitas, precision, spesifisitas, dan confusion matrix dari prediksi out-of-fold.
 
-Pada 37 subjek yang disertakan, evaluasi subject-wise 5-fold menghasilkan akurasi 62,86%, balanced accuracy 0,615, sensitivitas PD 0,562, dan spesifisitas HC 0,667. Ini hanya hasil eksploratif dari satu sumber data dengan sampel kecil.
+Training membandingkan Logistic Regression, SVM, Random Forest, dan Extra Trees dengan nested cross-validation subject-wise. Model dan parameter dipilih di fold pelatihan, sedangkan fold luar hanya dipakai untuk estimasi. Dalam 3 pengulangan × 5 fold, OOF gabungan menghasilkan akurasi 66,67%, balanced accuracy 0,657, sensitivitas PD 0,583, precision PD 0,622, dan spesifisitas HC 0,730. Rerata balanced accuracy antar-fold 0,667 ± 0,178 menunjukkan variasi hasil yang besar. Model yang dipilih saat pelatihan akhir adalah Extra Trees.
 
 Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset kecil dapat menghasilkan angka yang tidak stabil. Sebelum mengklaim model dapat digunakan secara umum, evaluasi perlu dilakukan pada subjek independen dan, bila memungkinkan, pada sumber rekaman lain yang tidak dipakai selama pelatihan.
 
@@ -156,7 +156,7 @@ Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset ke
 │   ├── HC/                      # Rekaman kontrol dari subset MDVR-KCL
 │   └── PD/                      # Rekaman PD dari subset MDVR-KCL
 └── models/
-    ├── rf_parkinson.pkl         # Model Random Forest
+    ├── speech_model.pkl          # Model terpilih lewat cross-validation
     ├── hc_baseline.npy          # Rerata fitur HC untuk visualisasi
     └── extracted_mfcc.csv       # Contoh tabel hasil ekstraksi
 ```
@@ -175,7 +175,7 @@ Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset ke
 | Masalah | Yang perlu diperiksa |
 | --- | --- |
 | `ModuleNotFoundError` | Pastikan virtual environment aktif dan jalankan `python -m pip install -r requirements.txt`. |
-| Artefak model tidak ditemukan | Pastikan `models/rf_parkinson.pkl` dan `models/hc_baseline.npy` ada. |
+| Artefak model tidak ditemukan | Pastikan `models/speech_model.pkl` dan `models/hc_baseline.npy` ada. |
 | Audio terlalu pendek | Rekam seluruh teks baca; aplikasi memerlukan tuturan efektif minimal 30 detik setelah keheningan dipangkas. |
 | Fitur akustik tidak valid | Coba rekaman baca-teks yang jelas, tidak terlalu senyap, dan tanpa musik atau suara orang lain. |
 | Pelatihan berhenti karena data | Pastikan folder HC dan PD berisi WAV valid dari beberapa subjek unik per kelas. |

@@ -65,23 +65,26 @@ st.markdown("""
 
 @st.cache_resource
 def load_artifacts():
-    model = joblib.load("models/rf_parkinson.pkl")
+    model = joblib.load("models/speech_model.pkl")
     hc_baseline = np.load("models/hc_baseline.npy")
-    if getattr(model, "n_features_in_", None) != FEATURE_COUNT or hc_baseline.shape != (FEATURE_COUNT,):
+    classifier = model.named_steps.get("model", model) if hasattr(model, "named_steps") else model
+    if getattr(classifier, "n_features_in_", None) != FEATURE_COUNT or hc_baseline.shape != (FEATURE_COUNT,):
         raise ValueError("Artefak model tidak cocok dengan versi ekstraksi fitur.")
-    if 1 not in model.classes_:
+    if 1 not in classifier.classes_:
         raise ValueError("Model tidak memiliki kelas PD (label 1).")
-    return model, hc_baseline
+    return model, hc_baseline, np.asarray(classifier.classes_)
 
-model, hc_baseline = load_artifacts()
+model, hc_baseline, model_classes = load_artifacts()
+selected_model = model.named_steps["model"]
+selected_model_name = type(selected_model).__name__
 
 if "history" not in st.session_state:
     st.session_state["history"] = []
 
 st.markdown('<div class="hero-badge">EKSPERIMEN PEMROSESAN AUDIO • BACA-TEKS</div>', unsafe_allow_html=True)
 st.title("🎙️ BioAcoustiX — Eksperimen Analisis Tuturan")
-st.caption("Analisis fitur MFCC, jitter, shimmer, dan pitch pada rekaman baca-teks berbahasa Inggris. Model dilatih pada subset MDVR-KCL.")
-st.info("Prototipe riset/edukasi dengan 37 subjek (21 HC, 16 PD). Skor dan fitur bukan alat diagnosis, skrining klinis, atau penentu pengobatan.")
+st.caption(f"Analisis fitur MFCC, jitter, shimmer, dan pitch pada rekaman baca-teks berbahasa Inggris. Model aktif: {selected_model_name}.")
+st.info("Prototipe riset/edukasi dengan 37 subjek (21 HC, 16 PD). Evaluasi model-selection nested subject-wise 3×5 menghasilkan balanced accuracy 0,657 (rerata fold 0,667 ± 0,178). Hasil eksploratif ini bukan alat diagnosis atau skrining klinis.")
 
 with st.sidebar:
     st.markdown("### 🎛️ Panel Input Sesi")
@@ -146,7 +149,7 @@ if audio_source is not None:
     if all_features is not None:
         mfcc_mean = all_features[:13]
         acoustic_feats = all_features[13:]
-        positive_idx = list(model.classes_).index(1)
+        positive_idx = list(model_classes).index(1)
         prob_pd = model.predict_proba([all_features])[0][positive_idx] * 100
         badge_color = "#38BDF8"
         score_note = "Skor keluaran model ini bersifat eksperimental, bukan probabilitas diagnosis atau ukuran tingkat keparahan."
