@@ -142,6 +142,38 @@ Training membandingkan Logistic Regression, SVM, Random Forest, dan Extra Trees 
 
 Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset kecil dapat menghasilkan angka yang tidak stabil. Sebelum mengklaim model dapat digunakan secara umum, evaluasi perlu dilakukan pada subjek independen dan, bila memungkinkan, pada sumber rekaman lain yang tidak dipakai selama pelatihan.
 
+### Menyiapkan evaluasi eksternal
+
+`evaluate_external.py` mengevaluasi model tersimpan tanpa melatih ulang atau memilih parameter dari data eksternal. Gunakan WAV baca-teks bahasa Inggris yang memenuhi batas durasi aplikasi; catat satu baris per rekaman dalam metadata berikut format [`dataset/external-metadata-template.csv`](dataset/external-metadata-template.csv):
+
+```csv
+file,subject_id,label
+HC/EXT_HC001_read1.wav,external_cohort_HC001,HC
+PD/EXT_PD001_read1.wav,external_cohort_PD001,PD
+```
+
+Simpan berkas evaluasi di luar repo agar rekaman dan metadata eksternal tidak terunggah:
+
+```text
+/path/ke/kohort-eksternal/
+├── metadata.csv
+├── HC/*.wav
+└── PD/*.wav
+```
+
+Jalankan dari direktori proyek:
+
+```bash
+python evaluate_external.py \
+  --data-dir /path/ke/kohort-eksternal \
+  --metadata /path/ke/kohort-eksternal/metadata.csv \
+  --output /path/ke/laporan/evaluasi-eksternal.json
+```
+
+Evaluator akan menghentikan proses jika metadata tidak valid, file tidak dapat diproses, label tidak mencakup kedua kelas, atau ID subjek beririsan dengan metadata pelatihan yang tersedia. Jika ada beberapa rekaman per orang, evaluator merata-ratakan skor per orang sebelum menghitung metrik. Ambang PD dipatok 0,5; interval kepercayaan persentil 95% dihitung dengan bootstrap per subjek yang distratifikasi menurut kelas. Data eksternal tidak boleh dipakai untuk mengubah model, fitur, atau ambang lalu hasilnya tetap disebut evaluasi eksternal.
+
+Sebelum menjalankan, pastikan dataset benar-benar berasal dari kohort independen, identitas lintas-sumber sudah diperiksa, label memiliki dasar yang jelas, penggunaan dan lisensi mengizinkan analisis, serta tugas/bahasa rekaman cocok. ID peserta harus konsisten dan unik lintas-sumber; pemeriksaan otomatis hanya dapat mendeteksi ID yang sama persis. Dataset dengan bahasa atau tugas berbeda dapat dipakai untuk menguji pergeseran domain, tetapi tidak menjadi pembandingan langsung yang setara dengan baca-teks bahasa Inggris. Jumlah peserta per kelas perlu memadai; interval dapat sangat lebar jika sampelnya kecil.
+
 ## Struktur direktori
 
 ```text
@@ -149,10 +181,12 @@ Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset ke
 ├── app.py                       # Antarmuka dan analisis rekaman
 ├── features.py                  # Ekstraksi fitur bersama
 ├── train.py                     # Ekstraksi dataset dan pelatihan model
+├── evaluate_external.py         # Evaluasi beku pada kohort eksternal
 ├── requirements.txt             # Dependensi Python
 ├── dataset/
 │   ├── README.md                # Sumber, atribusi, dan lisensi dataset
 │   ├── metadata.csv             # Indeks rekaman/subjek/label
+│   ├── external-metadata-template.csv # Template indeks evaluasi eksternal
 │   ├── HC/                      # Rekaman kontrol dari subset MDVR-KCL
 │   └── PD/                      # Rekaman PD dari subset MDVR-KCL
 └── models/
