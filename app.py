@@ -194,13 +194,13 @@ if "history" not in st.session_state:
 
 st.markdown("""
 <section class="hero-panel">
-    <div class="section-kicker">Prototipe penelitian · Analisis baca-teks</div>
+    <div class="section-kicker">Prototipe penelitian · Analisis tuturan</div>
     <div class="hero-title">BioAcoustiX</div>
     <p class="hero-copy">Eksplorasi karakteristik akustik tuturan dengan pendekatan pembelajaran mesin, untuk mendukung penelitian awal mengenai suara dan Parkinson.</p>
     <div class="hero-meta">
         <span class="hero-chip">37 subjek pada data pelatihan</span>
         <span class="hero-chip">13 MFCC + 3 fitur akustik</span>
-        <span class="hero-chip">Durasi efektif minimal 30 detik</span>
+        <span class="hero-chip">Durasi efektif minimal 5 detik</span>
     </div>
 </section>
 """, unsafe_allow_html=True)
@@ -225,12 +225,12 @@ with st.sidebar:
         with st.expander("Protokol perekaman", expanded=True):
             st.markdown(
                 "1. Rekam di ruangan tenang dengan mikrofon sekitar 10–15 cm dari mulut.\n"
-                "2. Baca teks contoh dengan suara wajar dan jelas.\n"
-                "3. Rekam seluruh teks; diperlukan minimal 30 detik suara efektif.\n"
-                "4. Gunakan baca-teks bahasa Inggris agar sesuai dengan data pelatihan."
+                "2. Gunakan bahasa dan teks pilihan dengan suara wajar dan jelas.\n"
+                "3. Pastikan tuturan efektif sekurangnya 5 detik setelah bagian hening dipangkas.\n"
+                "4. Model dilatih pada baca-teks bahasa Inggris, sehingga hasil bahasa lain memiliki keterbatasan."
             )
 
-        with st.expander("Teks bacaan contoh (bahasa Inggris)"):
+        with st.expander("Contoh teks bacaan (opsional)"):
             st.write(
                 "The North Wind and the Sun were disputing which was the stronger, "
                 "when a traveler came along wrapped in a warm cloak. They agreed "
@@ -249,7 +249,7 @@ with st.sidebar:
             source_name = f"Mic_{session_label.replace(' ', '_')}.wav"
 
     with tab_file:
-        uploaded_file = st.file_uploader("Pilih berkas baca-teks (.wav)", type=["wav"])
+        uploaded_file = st.file_uploader("Pilih berkas audio (.wav)", type=["wav"])
         if uploaded_file is not None:
             audio_source = uploaded_file
             source_name = uploaded_file.name
@@ -265,7 +265,7 @@ if audio_source is not None:
     try:
         audio_source.seek(0)
         y, sr = load_audio(io.BytesIO(audio_source.getvalue()))
-        all_features, y_trimmed = extract_features(y, sr, min_duration=30.0)
+        all_features, y_trimmed = extract_features(y, sr, min_duration=5.0)
     except Exception as exc:
         st.warning(f"Audio tidak dapat dianalisis: {exc}")
         all_features = None
@@ -392,7 +392,7 @@ if audio_source is not None:
         """, unsafe_allow_html=True)
 
 else:
-    st.info("Rekam atau unggah tuturan baca-teks bahasa Inggris. Rekam seluruh teks contoh; diperlukan minimal 30 detik suara efektif.")
+    st.info("Rekam atau unggah audio dalam bahasa pilihan dengan tuturan efektif minimal 5 detik setelah bagian hening dipangkas. Model dilatih pada baca-teks bahasa Inggris, sehingga hasil untuk bahasa atau jenis tuturan lain bersifat eksploratif.")
 
 st.markdown("---")
 st.markdown('<div class="section-heading">Riwayat analisis sesi</div>', unsafe_allow_html=True)
