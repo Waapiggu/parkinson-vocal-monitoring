@@ -1,6 +1,6 @@
 # BioAcoustiX
 
-**Prototipe analisis fitur tuturan untuk eksplorasi machine learning.** Aplikasi menerima rekaman baca-teks bahasa Inggris, menghitung fitur akustik, lalu menampilkan keluaran model terpilih melalui nested cross-validation dan perbandingan fitur terhadap rerata sampel HC pada data pelatihan.
+**Prototipe analisis fitur tuturan untuk eksplorasi machine learning.** Aplikasi menerima rekaman WAV dalam bahasa pilihan dengan tuturan efektif minimal 5 detik, menghitung fitur akustik, lalu menampilkan keluaran model terpilih melalui nested cross-validation dan perbandingan fitur terhadap rerata sampel HC pada data pelatihan.
 
 > **Penting:** proyek ini hanya untuk pembelajaran dan eksplorasi teknis. Aplikasi bukan alat diagnosis, skrining klinis, pemantauan medis, atau penentu pengobatan. Skor model bukan probabilitas seseorang mengidap Parkinson dan tidak boleh digunakan untuk mengambil keputusan kesehatan.
 
@@ -18,8 +18,8 @@
 
 ## Fitur aplikasi
 
-- Merekam atau menerima file `.wav` berisi baca-teks bahasa Inggris.
-- Memeriksa durasi baca-teks efektif minimal 30 detik, volume sinyal, dan kelayakan fitur akustik.
+- Merekam atau menerima file `.wav` dengan bahasa dan jenis tuturan pilihan.
+- Memeriksa durasi tuturan efektif minimal 5 detik setelah keheningan dipangkas, volume sinyal, dan kelayakan fitur akustik.
 - Mengekstrak 13 koefisien MFCC rata-rata, jitter lokal, shimmer lokal, dan pitch F0 rata-rata.
 - Menampilkan skor keluaran model untuk kelas PD, ringkasan fitur, grafik MFCC, serta waveform.
 - Menampilkan riwayat sesi selama sesi aplikasi aktif. Riwayat akan hilang saat sesi berakhir atau direset.
@@ -80,12 +80,12 @@ Jangan memuat berkas pickle/joblib dari sumber yang tidak dipercaya karena berka
 ## Cara menggunakan
 
 1. Buka aplikasi di browser.
-2. Pilih **Mikrofon Langsung** untuk membaca teks contoh bahasa Inggris, atau **Unggah File** untuk memilih WAV baca-teks.
-3. Baca seluruh teks contoh dengan suara wajar. Pastikan bagian tuturan efektif berdurasi sekurangnya 30 detik; keheningan dipangkas sebelum ekstraksi fitur.
+2. Pilih **Mikrofon Langsung** atau **Unggah File** untuk memberi audio WAV dalam bahasa pilihan. Teks bahasa Inggris yang tersedia hanya contoh opsional.
+3. Gunakan bahasa dan jenis tuturan yang dipilih dengan suara wajar. Aplikasi mensyaratkan tuturan efektif minimal 5 detik setelah bagian hening dipangkas.
 4. Tinjau skor dan fitur sebagai keluaran eksperimen saja.
 5. Secara opsional, simpan hasil ke riwayat sesi. Riwayat disimpan sementara di memori sesi Streamlit.
 
-Jika audio terlalu pendek, terlalu senyap, atau fitur periodik tidak dapat dihitung, aplikasi menampilkan pesan dan tidak memberikan skor.
+Model dilatih pada subset baca-teks bahasa Inggris. Bahasa dan jenis tuturan lain dapat dimasukkan, tetapi perbedaan bahasa atau tugas menimbulkan pergeseran domain sehingga skor tidak dapat dianggap memiliki validitas yang sama. Jika audio terlalu pendek, terlalu senyap, atau fitur periodik tidak dapat dihitung, aplikasi menampilkan pesan dan tidak memberikan skor.
 
 ## Dataset dan pelatihan ulang
 
@@ -145,7 +145,7 @@ Metrik tersebut hanya estimasi eksploratif pada dataset yang dipakai. Dataset ke
 
 ### Menyiapkan evaluasi eksternal
 
-`evaluate_external.py` mengevaluasi model tersimpan tanpa melatih ulang atau memilih parameter dari data eksternal. Gunakan WAV baca-teks bahasa Inggris yang memenuhi batas durasi aplikasi; catat satu baris per rekaman dalam metadata berikut format [`dataset/external-metadata-template.csv`](dataset/external-metadata-template.csv):
+`evaluate_external.py` mengevaluasi model tersimpan tanpa melatih ulang atau memilih parameter dari data eksternal. Gunakan WAV baca-teks bahasa Inggris dengan tuturan efektif minimal 30 detik; catat satu baris per rekaman dalam metadata berikut format [`dataset/external-metadata-template.csv`](dataset/external-metadata-template.csv):
 
 ```csv
 file,subject_id,label
@@ -211,7 +211,7 @@ Sebelum menjalankan, pastikan dataset benar-benar berasal dari kohort independen
 | --- | --- |
 | `ModuleNotFoundError` | Pastikan virtual environment aktif dan jalankan `python -m pip install -r requirements.txt`. |
 | Artefak model tidak ditemukan | Pastikan `models/speech_model.pkl` dan `models/hc_baseline.npy` ada. |
-| Audio terlalu pendek | Rekam seluruh teks baca; aplikasi memerlukan tuturan efektif minimal 30 detik setelah keheningan dipangkas. |
+| Audio terlalu pendek |  Pastikan tuturan efektif sekurangnya 5 detik setelah keheningan dipangkas. |
 | Fitur akustik tidak valid | Coba rekaman baca-teks yang jelas, tidak terlalu senyap, dan tanpa musik atau suara orang lain. |
 | Pelatihan berhenti karena data | Pastikan folder HC dan PD berisi WAV valid dari beberapa subjek unik per kelas. |
 | Port 8501 sudah dipakai | Jalankan `streamlit run app.py --server.port 8502`. |
